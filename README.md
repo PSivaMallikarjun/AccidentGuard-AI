@@ -42,6 +42,35 @@ This example, unmodified, will run the create a `report.md` file with the output
 ## Understanding Your Crew
 
 The accidentguard_ai Crew is composed of multiple AI agents, each with unique roles, goals, and tools. These agents collaborate on a series of tasks, defined in `config/tasks.yaml`, leveraging their collective skills to achieve complex objectives. The `config/agents.yaml` file outlines the capabilities and configurations of each agent in your crew.
+What's New
+Core Pipeline — 9-Agent Automated Accident Response System
+A full end-to-end multi-agent system that detects road incidents and coordinates emergency + insurance response automatically.
+
+Agents shipped:
+
+🛡️ Media Integrity & Fraud Detection — Deepfake guardrail with score-based rejection (>0.65 halts pipeline)
+🎥 Road Incident Detection — AI vision classification: COLLISION, FIRE, MEDICAL, MINOR, FALSE ALARM
+📱 Manual SOS Processing — Fallback for user-submitted alerts when CCTV fails
+🪪 Biometric & Vehicle Identification — OCR plate recognition + face detection + insurance DB lookup
+🔧 Damage Assessment — Per-part damage % estimation, MAJOR/MODERATE/MINOR/TOTAL LOSS classification
+🚑 Emergency Dispatch Coordinator — Ambulance, towing, police, toll booth, and driver SMS dispatch
+📋 Insurance Claims Automation — Auto-initiates vehicle, medical, and fire claims simultaneously
+📡 SOS Emergency Alert & Live GPS — Configurable authority endpoint + 3-ping live GPS broadcast (90s)
+📄 Final Incident Report — Full JSON + Markdown dossier with 5 stakeholder sections
+🔌 Input Connectivity Modes
+Mode	Trigger
+CCTV Auto	Roadside IP camera snapshot/stream
+Mobile Manual Alert	User SOS via app
+IoT Sensor	Vehicle impact/vibration payload
+Webhook/API Push	Traffic mgmt or toll system push
+Flashlight SOS	Triple-tap mobile hardware trigger
+Buzzer SOS	3-second hold mobile hardware trigger
+🧪 Trial Mode — "Trigger and Go"
+Set trial_mode = TRUE to run the full pipeline with zero real API dependencies
+Real AI vision analysis on a public accident image
+All downstream steps (dispatch, claims, SOS, report) run with realistic preset mock data
+No real emergency services, APIs, or registries are contacted
+<img width="1611" height="970" alt="Screenshot 2026-09-23 164242" src="https://github.com/user-attachments/assets/66a66e79-4bde-4729-b8c5-2297fd1156b8" />
 
 ## Support
 
