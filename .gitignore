@@ -1,3 +1,10 @@
 .env
 __pycache__/
 .DS_Store
+.data/
+.venv/
+frontend/node_modules/
+frontend/dist/
+frontend/.env.local
+*.py[cod]
+.tools/

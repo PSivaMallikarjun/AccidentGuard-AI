@@ -1,83 +1,108 @@
-# AccidentguardAi Crew
+# AccidentGuard AI
 
-Welcome to the AccidentguardAi Crew project, powered by [crewAI](https://crewai.com). This template is designed to help you set up a multi-agent AI system with ease, leveraging the powerful and flexible framework provided by crewAI. Our goal is to enable your agents to collaborate effectively on complex tasks, maximizing their collective intelligence and capabilities.
+A human-reviewed road incident response simulator with a React operator console
+and Python API. It models a multi-agent workflow using deterministic specialist
+agents for event integrity, incident triage, response planning, insurance intake,
+and safety review.
 
-## Installation
+## Safety and privacy scope
 
-Ensure you have Python >=3.10 <3.14 installed on your system. This project uses [UV](https://docs.astral.sh/uv/) for dependency management and package handling, offering a seamless setup and execution experience.
+- The default data is synthetic. No live CCTV feed is connected.
+- An authorized camera adapter accepts a signed, allowlisted **event metadata
+  summary only**. The API does not open camera URLs or accept video/frame uploads.
+- Face recognition, plate recognition, identity lookup, fault assessment, and
+  insurance coverage decisions are not implemented.
+- Agent outputs are advisory. A named operator and decision note are required
+  before a response or insurance action can be recorded.
+- Approvals, response coordination, and claim intake are simulator records only.
+  No emergency responder, public authority, insurer, or external system is
+  contacted.
+- The local API has no user authentication and uses SQLite. Do not expose it to
+  the public internet or use it for real incidents.
 
-First, if you haven't already, install uv:
+This prototype is **not an emergency service**. For a real pilot, obtain camera
+owner authorization, conduct privacy/security/legal reviews, add identity and
+role-based access, use secured persistent storage, establish retention and
+incident-handling policies, and keep trained humans accountable for decisions.
 
-```bash
-pip install uv
+## Workflows
+
+1. Review synthetic sample events or add a manual report.
+2. Run specialist agents to check event metadata quality and generate advisory
+   triage, response, and insurance-intake recommendations.
+3. Record an operator decision. The system writes a complete audit timeline and
+   explicitly does not send the action externally.
+4. Close a case with an operator and resolution note.
+
+## Requirements
+
+- Python 3.10–3.13
+- Node.js 18+
+- [uv](https://docs.astral.sh/uv/)
+
+## Run locally (Windows PowerShell)
+
+Open two terminals from the repository root.
+
+### Python API
+
+```powershell
+uv sync
+uv run uvicorn accidentguard_ai.api:app --reload --host 127.0.0.1 --port 8100
 ```
 
-Next, navigate to your project directory and install the dependencies:
+The API is at `http://127.0.0.1:8100`; interactive API documentation is at
+`http://127.0.0.1:8100/docs`. On first startup, synthetic cases are created in
+`.data/accidentguard.db`.
 
-(Optional) Lock the dependencies and install them by using the CLI command:
-```bash
-crewai install
-```
-### Customizing
+### React operator console
 
-**Add your `OPENAI_API_KEY` into the `.env` file**
-
-- Modify `src/accidentguard_ai/config/agents.yaml` to define your agents
-- Modify `src/accidentguard_ai/config/tasks.yaml` to define your tasks
-- Modify `src/accidentguard_ai/crew.py` to add your own logic, tools and specific args
-- Modify `src/accidentguard_ai/main.py` to add custom inputs for your agents and tasks
-
-## Running the Project
-
-To kickstart your crew of AI agents and begin task execution, run this from the root folder of your project:
-
-```bash
-$ crewai run
+```powershell
+cd frontend
+npm install
+npm run dev
 ```
 
-This command initializes the accidentguard_ai Crew, assembling the agents and assigning them tasks as defined in your configuration.
+Open `http://127.0.0.1:5174`. Vite proxies `/api` to the local backend.
 
-This example, unmodified, will run the create a `report.md` file with the output of a research on LLMs in the root folder.
+## Authorized event-metadata adapter
 
-## Understanding Your Crew
+The integration is disabled by default. Configure a random secret and explicit
+source allowlist in the **backend environment** before enabling it:
 
-The accidentguard_ai Crew is composed of multiple AI agents, each with unique roles, goals, and tools. These agents collaborate on a series of tasks, defined in `config/tasks.yaml`, leveraging their collective skills to achieve complex objectives. The `config/agents.yaml` file outlines the capabilities and configurations of each agent in your crew.
-What's New
-Core Pipeline — 9-Agent Automated Accident Response System
-A full end-to-end multi-agent system that detects road incidents and coordinates emergency + insurance response automatically.
+```powershell
+$env:ACCIDENTGUARD_INGEST_TOKEN = "replace-with-a-long-random-secret"
+$env:ACCIDENTGUARD_AUTHORIZED_CAMERA_IDS = "CAMERA-ROAD-01,CAMERA-ROAD-02"
+```
 
-Agents shipped:
+Send a bearer-authenticated `POST /api/integrations/camera-events` with
+`source_id`, `event_type`, `severity`, `confidence`, `location_label`, and
+`observed_at`. Unexpected fields (including media URLs) are rejected. Use coarse
+location labels and do not include identifying details. This endpoint receives a
+trusted event summary from an authorized upstream detector; it does not analyze
+camera video.
 
-🛡️ Media Integrity & Fraud Detection — Deepfake guardrail with score-based rejection (>0.65 halts pipeline)
-🎥 Road Incident Detection — AI vision classification: COLLISION, FIRE, MEDICAL, MINOR, FALSE ALARM
-📱 Manual SOS Processing — Fallback for user-submitted alerts when CCTV fails
-🪪 Biometric & Vehicle Identification — OCR plate recognition + face detection + insurance DB lookup
-🔧 Damage Assessment — Per-part damage % estimation, MAJOR/MODERATE/MINOR/TOTAL LOSS classification
-🚑 Emergency Dispatch Coordinator — Ambulance, towing, police, toll booth, and driver SMS dispatch
-📋 Insurance Claims Automation — Auto-initiates vehicle, medical, and fire claims simultaneously
-📡 SOS Emergency Alert & Live GPS — Configurable authority endpoint + 3-ping live GPS broadcast (90s)
-📄 Final Incident Report — Full JSON + Markdown dossier with 5 stakeholder sections
-🔌 Input Connectivity Modes
-Mode	Trigger
-CCTV Auto	Roadside IP camera snapshot/stream
-Mobile Manual Alert	User SOS via app
-IoT Sensor	Vehicle impact/vibration payload
-Webhook/API Push	Traffic mgmt or toll system push
-Flashlight SOS	Triple-tap mobile hardware trigger
-Buzzer SOS	3-second hold mobile hardware trigger
-🧪 Trial Mode — "Trigger and Go"
-Set trial_mode = TRUE to run the full pipeline with zero real API dependencies
-Real AI vision analysis on a public accident image
-All downstream steps (dispatch, claims, SOS, report) run with realistic preset mock data
-No real emergency services, APIs, or registries are contacted
-<img width="1611" height="970" alt="Screenshot 2026-09-23 164242" src="https://github.com/user-attachments/assets/66a66e79-4bde-4729-b8c5-2297fd1156b8" />
+Set `ACCIDENTGUARD_DATABASE_PATH` to choose a local database path. Set
+`ACCIDENTGUARD_ALLOWED_ORIGINS` to a comma-separated list of trusted frontend
+origins if required. The API intentionally has no production authentication or
+authorization layer; do not make it publicly reachable.
 
-## Support
+## Tests and build
 
-For support, questions, or feedback regarding the AccidentguardAi Crew or crewAI.
-- Visit our [documentation](https://docs.crewai.com)
-- Reach out to us through our [GitHub repository](https://github.com/joaomdmoura/crewai)
-- [Join our Discord](https://discord.com/invite/X4JWnZnxPb)
-- [Chat with our docs](https://chatg.pt/DWjSBZn)
+```powershell
+uv sync --group dev
+uv run python -m unittest discover -s tests -v
+```
 
-Let's create wonders together with the power and simplicity of crewAI.
+```powershell
+cd frontend
+npm install
+npm run build
+```
+
+## Vercel
+
+Vercel can host the frontend with `frontend` as the project root and the Vite
+build settings. Set `VITE_API_URL` to a separately hosted, secured API origin.
+The local Python API uses SQLite and is not suitable as a Vercel serverless
+backend. Do not deploy the unauthenticated API or real camera/incident data.
