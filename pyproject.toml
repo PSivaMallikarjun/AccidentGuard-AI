@@ -27,4 +27,4 @@ project_id = "9734d7b3-64f9-42c0-9bd1-428fab570257"
 [tool.uv]
 
 [tool.vercel]
-entrypoint = "accidentguard_ai.api:app"
+entrypoint = "api.index:app"

@@ -57,6 +57,20 @@ class AccidentGuardApiTests(unittest.TestCase):
             unavailable = self.client.get("/api/dashboard")
             self.assertEqual(unavailable.status_code, 503)
 
+    def test_vercel_runtime_never_falls_back_to_ephemeral_sqlite(self):
+        with patch.dict(
+            os.environ,
+            {
+                "VERCEL": "1",
+                "DATABASE_URL": "",
+                "POSTGRES_URL": "",
+                "POSTGRES_URL_NON_POOLING": "",
+            },
+        ):
+            with self.assertRaisesRegex(RuntimeError, "PostgreSQL DATABASE_URL"):
+                with db.connect():
+                    pass
+
     def test_human_approval_required_and_actions_are_simulated(self):
         incident = self.client.get("/api/incidents").json()[0]
         decision = {

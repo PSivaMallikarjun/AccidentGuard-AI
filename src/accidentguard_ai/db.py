@@ -55,6 +55,8 @@ def connect():
         )
         connection = PostgresConnection(raw_connection)
     else:
+        if os.environ.get("VERCEL"):
+            raise RuntimeError("A hosted PostgreSQL DATABASE_URL is required on Vercel.")
         DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         connection = sqlite3.connect(DB_PATH, factory=ClosingConnection)
         connection.row_factory = sqlite3.Row

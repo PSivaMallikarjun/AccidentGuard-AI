@@ -2,7 +2,7 @@
   "services": {
     "backend": {
       "root": ".",
-      "entrypoint": "accidentguard_ai.api:app"
+      "entrypoint": "api.index:app"
     },
     "frontend": {
       "root": "frontend/"
