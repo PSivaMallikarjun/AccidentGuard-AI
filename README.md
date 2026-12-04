@@ -100,9 +100,26 @@ npm install
 npm run build
 ```
 
-## Vercel
+## Vercel deployment
 
-Vercel can host the frontend with `frontend` as the project root and the Vite
-build settings. Set `VITE_API_URL` to a separately hosted, secured API origin.
-The local Python API uses SQLite and is not suitable as a Vercel serverless
-backend. Do not deploy the unauthenticated API or real camera/incident data.
+The repository includes Vercel Services routing for the React frontend and
+FastAPI backend on one domain. Vercel Services is currently in beta. The hosted
+backend uses PostgreSQL; local development continues to use SQLite.
+
+1. Import this repository into Vercel with the repository root as the project
+   root.
+2. Add a Neon Postgres database from Vercel Storage using the free tier. Ensure
+   the deployment has a `DATABASE_URL` connection-string environment variable.
+3. Add `ACCIDENTGUARD_OPERATOR_TOKEN` as a secret environment variable. Use a
+   long, randomly generated value and deploy it to every environment you use.
+   The console prompts operators for this token and keeps it only in the
+   current browser session.
+4. Deploy. The backend creates its schema and synthetic sample cases on first
+   start. The `/api/health` endpoint is public; incident and dashboard routes
+   require the operator token.
+
+The shared token is only a demo access gate, not individual identity
+verification; operator names in the audit timeline are self-reported. Do not
+use real incident data, connect live cameras, or rely on this prototype for
+emergency response. The camera adapter remains disabled unless separately
+configured with an ingest token and authorized-source allowlist.

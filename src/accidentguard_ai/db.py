@@ -4,9 +4,32 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+import psycopg
+from psycopg.rows import dict_row
+
 
 _DEFAULT_DB = Path(__file__).resolve().parents[2] / ".data" / "accidentguard.db"
 DB_PATH = Path(os.environ.get("ACCIDENTGUARD_DATABASE_PATH", _DEFAULT_DB))
+INTEGRITY_ERRORS = (sqlite3.IntegrityError, psycopg.IntegrityError)
+
+
+class PostgresConnection:
+    def __init__(self, connection):
+        self.connection = connection
+
+    def execute(self, query, parameters=()):
+        return self.connection.execute(query.replace("?", "%s"), parameters)
+
+    def executescript(self, script):
+        for statement in script.split(";"):
+            if statement.strip():
+                self.connection.execute(statement)
+
+
+def scalar(row):
+    if isinstance(row, dict):
+        return next(iter(row.values()))
+    return row[0]
 
 
 class ClosingConnection(sqlite3.Connection):
@@ -19,24 +42,45 @@ class ClosingConnection(sqlite3.Connection):
 
 @contextmanager
 def connect():
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(DB_PATH, factory=ClosingConnection)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
+    database_url = (
+        os.environ.get("DATABASE_URL")
+        or os.environ.get("POSTGRES_URL")
+        or os.environ.get("POSTGRES_URL_NON_POOLING")
+    )
+    if database_url:
+        raw_connection = psycopg.connect(
+            database_url,
+            row_factory=dict_row,
+            connect_timeout=10,
+        )
+        connection = PostgresConnection(raw_connection)
+    else:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+        connection = sqlite3.connect(DB_PATH, factory=ClosingConnection)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
     try:
         yield connection
-        connection.commit()
+        if isinstance(connection, PostgresConnection):
+            connection.connection.commit()
+        else:
+            connection.commit()
     except Exception:
-        connection.rollback()
+        if isinstance(connection, PostgresConnection):
+            connection.connection.rollback()
+        else:
+            connection.rollback()
         raise
     finally:
-        connection.close()
+        if isinstance(connection, PostgresConnection):
+            connection.connection.close()
+        else:
+            connection.close()
 
 
 def init_db():
     with connect() as connection:
-        connection.executescript(
-            """
+        schema = """
             CREATE TABLE IF NOT EXISTS incidents (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 reference TEXT NOT NULL UNIQUE,
@@ -70,8 +114,13 @@ def init_db():
                 ON audit_events(incident_id, event_type)
                 WHERE event_type IN ('RESPONSE_APPROVED_SIMULATED', 'CLAIM_DRAFT_APPROVED_SIMULATED');
             """
-        )
-        if connection.execute("SELECT COUNT(*) FROM incidents").fetchone()[0] == 0:
+        if isinstance(connection, PostgresConnection):
+            schema = schema.replace("INTEGER PRIMARY KEY AUTOINCREMENT", "BIGSERIAL PRIMARY KEY")
+            schema = schema.replace("incident_id INTEGER NOT NULL", "incident_id BIGINT NOT NULL")
+        connection.executescript(schema)
+        if isinstance(connection, PostgresConnection):
+            connection.execute("SELECT pg_advisory_xact_lock(739201)")
+        if scalar(connection.execute("SELECT COUNT(*) FROM incidents").fetchone()) == 0:
             seed_incidents(connection)
 
 
@@ -92,7 +141,7 @@ def seed_incidents(connection):
             """INSERT INTO incidents(
                 reference, source_kind, source_id, event_type, severity, confidence,
                 location_label, observed_at, description, status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEEDS_REVIEW', ?, ?)""",
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEEDS_REVIEW', ?, ?) RETURNING id""",
             (
                 reference,
                 source_kind,
@@ -109,7 +158,7 @@ def seed_incidents(connection):
         )
         add_audit_event(
             connection,
-            cursor.lastrowid,
+            scalar(cursor.fetchone()),
             "DEMO_EVENT_CREATED",
             "Demo system",
             "Synthetic sample incident created for simulator walkthrough.",

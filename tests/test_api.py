@@ -37,6 +37,26 @@ class AccidentGuardApiTests(unittest.TestCase):
         self.assertEqual(len(detail.json()["timeline"]), 2)
         self.assertIsNotNone(detail.json()["analysis"])
 
+    def test_operator_routes_require_a_configured_shared_token(self):
+        with patch.dict(os.environ, {"ACCIDENTGUARD_OPERATOR_TOKEN": "operator-test-secret"}):
+            self.assertEqual(self.client.get("/api/dashboard").status_code, 401)
+            self.assertEqual(
+                self.client.get(
+                    "/api/dashboard",
+                    headers={"Authorization": "Bearer incorrect"},
+                ).status_code,
+                401,
+            )
+            accepted = self.client.get(
+                "/api/dashboard",
+                headers={"Authorization": "Bearer operator-test-secret"},
+            )
+            self.assertEqual(accepted.status_code, 200)
+
+        with patch.dict(os.environ, {"ACCIDENTGUARD_OPERATOR_TOKEN": "", "VERCEL": "1"}):
+            unavailable = self.client.get("/api/dashboard")
+            self.assertEqual(unavailable.status_code, 503)
+
     def test_human_approval_required_and_actions_are_simulated(self):
         incident = self.client.get("/api/incidents").json()[0]
         decision = {

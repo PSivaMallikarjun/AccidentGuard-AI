@@ -40,16 +40,26 @@ import {
 } from "lucide-react";
 
 const API_BASE = import.meta.env.VITE_API_URL || "";
+const OPERATOR_TOKEN_KEY = "accidentguard_operator_token";
 const EVENT_TYPES = ["COLLISION", "FIRE", "MEDICAL", "ROAD_HAZARD", "FALSE_ALARM"];
 const SEVERITIES = ["LOW", "MODERATE", "HIGH", "CRITICAL"];
 
 async function request(path, options = {}) {
+  const token = sessionStorage.getItem(OPERATOR_TOKEN_KEY);
   const response = await fetch(`${API_BASE}/api${path}`, {
     ...options,
-    headers: { "Content-Type": "application/json", ...options.headers },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers,
+    },
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.detail || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(body.detail || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   return body;
 }
 
@@ -71,7 +81,7 @@ const relativeTime = (value) => {
   return `${Math.floor(hours / 24)}d ago`;
 };
 
-function App() {
+function OperatorConsole() {
   const [page, setPage] = useState("overview");
   const [dashboard, setDashboard] = useState(null);
   const [incidents, setIncidents] = useState([]);
@@ -477,6 +487,102 @@ function StatusBadge({ value }) {
 
 function Empty({ title, message }) {
   return <div className="empty"><div><Activity size={18} /></div><strong>{title}</strong><span>{message}</span></div>;
+}
+
+function App() {
+  const [access, setAccess] = useState("checking");
+  const [token, setToken] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    async function checkAccess() {
+      try {
+        const health = await request("/health");
+        if (!health.operator_auth_required) {
+          if (active) setAccess("open");
+          return;
+        }
+        if (!health.operator_auth_configured) {
+          if (active) setAccess("unconfigured");
+          return;
+        }
+        if (sessionStorage.getItem(OPERATOR_TOKEN_KEY)) {
+          try {
+            await request("/dashboard");
+            if (active) setAccess("open");
+            return;
+          } catch (accessError) {
+            if (accessError.status !== 401) throw accessError;
+            sessionStorage.removeItem(OPERATOR_TOKEN_KEY);
+          }
+        }
+        if (active) setAccess("login");
+      } catch (healthError) {
+        if (active) {
+          setError(healthError.message);
+          setAccess("error");
+        }
+      }
+    }
+    checkAccess();
+    return () => { active = false; };
+  }, []);
+
+  async function submitAccess(event) {
+    event.preventDefault();
+    sessionStorage.setItem(OPERATOR_TOKEN_KEY, token);
+    try {
+      await request("/dashboard");
+      setAccess("open");
+      setError("");
+    } catch (accessError) {
+      sessionStorage.removeItem(OPERATOR_TOKEN_KEY);
+      setError(accessError.message);
+    }
+  }
+
+  if (access === "open") return <OperatorConsole />;
+  if (access === "checking") {
+    return <div className="access-shell"><div className="access-card">Checking simulator access…</div></div>;
+  }
+  return (
+    <div className="access-shell">
+      <form className="access-card" onSubmit={submitAccess}>
+        <div className="access-mark"><ShieldAlert size={22} /></div>
+        <p className="eyebrow">ACCIDENTGUARD SIMULATOR</p>
+        <h1>{access === "unconfigured" ? "Access not configured" : "Operator sign in"}</h1>
+        <p>
+          {access === "unconfigured"
+            ? "The deployment owner must configure ACCIDENTGUARD_OPERATOR_TOKEN before operators can continue."
+            : access === "error"
+              ? "The simulator API could not be reached."
+              : "Enter the shared operator access token configured for this simulator."}
+        </p>
+        {access === "login" && (
+          <>
+            <label htmlFor="operator-token">Access token</label>
+            <input
+              id="operator-token"
+              type="password"
+              autoComplete="current-password"
+              value={token}
+              onChange={(event) => setToken(event.target.value)}
+              required
+            />
+            <button className="button primary" type="submit">Continue</button>
+          </>
+        )}
+        {error && <div className="access-error" role="alert">{error}</div>}
+        {access === "error" && (
+          <button className="button secondary" type="button" onClick={() => window.location.reload()}>
+            Retry connection
+          </button>
+        )}
+        <small>Simulator access is not identity verification. Do not enter real incident data.</small>
+      </form>
+    </div>
+  );
 }
 
 export default App;

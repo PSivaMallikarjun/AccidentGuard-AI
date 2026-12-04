@@ -1,0 +1,25 @@
+{
+  "services": {
+    "backend": {
+      "root": ".",
+      "entrypoint": "accidentguard_ai.api:app"
+    },
+    "frontend": {
+      "root": "frontend/"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": {
+        "service": "backend"
+      }
+    },
+    {
+      "source": "/(.*)",
+      "destination": {
+        "service": "frontend"
+      }
+    }
+  ]
+}

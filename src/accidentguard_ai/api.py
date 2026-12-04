@@ -1,7 +1,6 @@
 import json
 import os
 import secrets
-import sqlite3
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -92,6 +91,23 @@ def get_incident(connection, incident_id):
     return row
 
 
+def require_operator_access(authorization: str | None = Header(default=None)):
+    expected = os.environ.get("ACCIDENTGUARD_OPERATOR_TOKEN")
+    if not expected:
+        if os.environ.get("VERCEL"):
+            raise HTTPException(
+                status_code=503,
+                detail="Operator access is not configured for this deployment.",
+            )
+        return True
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Operator access token required.")
+    supplied = authorization.removeprefix("Bearer ").strip()
+    if not secrets.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Invalid operator access token.")
+    return True
+
+
 def record_incident(connection, source_kind, source_id, payload):
     now = now_utc()
     reference = f"AG-{secrets.token_hex(3).upper()}"
@@ -103,7 +119,7 @@ def record_incident(connection, source_kind, source_id, payload):
             """INSERT INTO incidents(
                 reference, source_kind, source_id, event_type, severity, confidence,
                 location_label, observed_at, description, status, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEEDS_REVIEW', ?, ?)""",
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'NEEDS_REVIEW', ?, ?) RETURNING id""",
             (
                 reference,
                 source_kind,
@@ -122,9 +138,9 @@ def record_incident(connection, source_kind, source_id, payload):
                 now,
             ),
         )
-    except sqlite3.IntegrityError as error:
+    except db.INTEGRITY_ERRORS as error:
         raise HTTPException(status_code=409, detail="Could not register incident.") from error
-    incident_id = cursor.lastrowid
+    incident_id = db.scalar(cursor.fetchone())
     db.add_audit_event(
         connection,
         incident_id,
@@ -169,11 +185,16 @@ def startup():
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "service": "accidentguard-response-simulator"}
+    return {
+        "status": "ok",
+        "service": "accidentguard-response-simulator",
+        "operator_auth_required": bool(os.environ.get("ACCIDENTGUARD_OPERATOR_TOKEN") or os.environ.get("VERCEL")),
+        "operator_auth_configured": bool(os.environ.get("ACCIDENTGUARD_OPERATOR_TOKEN")),
+    }
 
 
 @app.get("/api/dashboard")
-def dashboard():
+def dashboard(_authorized=Depends(require_operator_access)):
     with db.connect() as connection:
         summary = connection.execute(
             """SELECT COUNT(*) AS total,
@@ -189,10 +210,10 @@ def dashboard():
         action_count = connection.execute(
             """SELECT COUNT(*) FROM audit_events
                WHERE event_type IN ('RESPONSE_APPROVED_SIMULATED', 'CLAIM_DRAFT_APPROVED_SIMULATED')"""
-        ).fetchone()[0]
+        ).fetchone()
     return {
         **{key: summary[key] or 0 for key in ("total", "needs_review", "reviewed", "closed", "high_priority")},
-        "simulated_approvals": action_count,
+        "simulated_approvals": db.scalar(action_count),
         "recent_incidents": [row_dict(row) for row in recent],
         "system_mode": "SIMULATOR",
     }
@@ -203,6 +224,7 @@ def list_incidents(
     status: Literal["NEEDS_REVIEW", "REVIEWED", "CLOSED"] | None = None,
     event_type: EventType | None = None,
     query: str = Query(default="", max_length=120),
+    _authorized=Depends(require_operator_access),
 ):
     clauses = ["(reference LIKE ? OR location_label LIKE ? OR description LIKE ?)"]
     like = f"%{query}%"
@@ -222,7 +244,7 @@ def list_incidents(
 
 
 @app.post("/api/incidents", status_code=201)
-def create_incident(payload: IncidentCreate):
+def create_incident(payload: IncidentCreate, _authorized=Depends(require_operator_access)):
     with db.connect() as connection:
         return record_incident(connection, "MANUAL", "OPERATOR-ENTRY", payload)
 
@@ -238,7 +260,7 @@ def ingest_authorized_camera_event(
 
 
 @app.get("/api/incidents/{incident_id}")
-def incident_detail(incident_id: int):
+def incident_detail(incident_id: int, _authorized=Depends(require_operator_access)):
     with db.connect() as connection:
         incident = get_incident(connection, incident_id)
         audit = connection.execute(
@@ -252,7 +274,7 @@ def incident_detail(incident_id: int):
 
 
 @app.post("/api/incidents/{incident_id}/analyze")
-def analyze_incident(incident_id: int):
+def analyze_incident(incident_id: int, _authorized=Depends(require_operator_access)):
     with db.connect() as connection:
         incident = get_incident(connection, incident_id)
         if incident["status"] == "CLOSED":
@@ -281,7 +303,12 @@ def analyze_incident(incident_id: int):
 
 
 @app.post("/api/incidents/{incident_id}/actions/{action_kind}")
-def approve_action(incident_id: int, action_kind: str, approval: HumanApproval):
+def approve_action(
+    incident_id: int,
+    action_kind: str,
+    approval: HumanApproval,
+    _authorized=Depends(require_operator_access),
+):
     action_kind = action_kind.upper()
     if action_kind not in ("RESPONDER_NOTIFICATION", "INSURANCE_CLAIM_DRAFT"):
         raise HTTPException(status_code=404, detail="Unsupported action type.")
@@ -334,7 +361,7 @@ def approve_action(incident_id: int, action_kind: str, approval: HumanApproval):
                 {"action_kind": action_kind, "result": action_status, "external_delivery": False},
                 now,
             )
-        except sqlite3.IntegrityError as error:
+        except db.INTEGRITY_ERRORS as error:
             raise HTTPException(status_code=409, detail="This simulated action was already approved for the incident.") from error
         connection.execute(
             "UPDATE incidents SET status = 'REVIEWED', updated_at = ? WHERE id = ?",
@@ -344,7 +371,11 @@ def approve_action(incident_id: int, action_kind: str, approval: HumanApproval):
 
 
 @app.post("/api/incidents/{incident_id}/close")
-def close_incident(incident_id: int, closure: CloseIncident):
+def close_incident(
+    incident_id: int,
+    closure: CloseIncident,
+    _authorized=Depends(require_operator_access),
+):
     with db.connect() as connection:
         incident = get_incident(connection, incident_id)
         if incident["status"] == "CLOSED":
